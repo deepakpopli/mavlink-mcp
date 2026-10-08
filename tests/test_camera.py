@@ -60,6 +60,20 @@ def test_capture_camera_explains_the_missing_build(monkeypatch):
     assert "camera unavailable" in out and "GStreamer" in out
 
 
+@pytest.mark.parametrize("build_info, ok", [
+    ("  Video I/O:\n    GStreamer:                   YES (1.19.90)\n", True),
+    ("  Video I/O:\n    GStreamer:                   NO\n", False),
+    # a source build configured without GStreamer prints no GStreamer line at all
+    ("  Video I/O:\n    FFMPEG:                      YES\n", False),
+])
+def test_gstreamer_probe_wants_an_explicit_yes(monkeypatch, build_info, ok):
+    import sys
+    import types
+    fake_cv2 = types.SimpleNamespace(getBuildInformation=lambda: build_info)
+    monkeypatch.setitem(sys.modules, "cv2", fake_cv2)
+    assert (cam.gstreamer_missing() is None) is ok
+
+
 def test_gstreamer_probe_reads_the_real_build():
     """Whatever this machine has, the probe must answer with a string or None, never raise."""
     problem = cam.gstreamer_missing()

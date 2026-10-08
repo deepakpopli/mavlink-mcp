@@ -62,6 +62,7 @@ Either install puts the `mavlink-mcp` command on your PATH, which is what the MC
 configs below call:
 
 ```bash
+python3 -m venv ~/.venvs/drone && source ~/.venvs/drone/bin/activate   # Ubuntu: sudo apt install python3-venv
 pip install mavlink-mcp           # add "mavlink-mcp[camera]" for an RTSP camera (Gazebo: see below)
 ```
 
@@ -145,9 +146,10 @@ git clone https://github.com/deepak61296/ardupilot_gazebo_ai.git
 cd ardupilot_gazebo_ai && bash scripts/setup_plugin.sh && bash scripts/sim_up.sh
 ```
 
-It needs Gazebo Harmonic and an NVIDIA GPU. Reading the Gazebo stream also needs Ubuntu's
-`python3-opencv` rather than the `[camera]` wheel, which has no GStreamer; the
-[getting-started guide](GETTING_STARTED.md#5-optional-the-camera--vision) has the venv recipe.
+It needs Gazebo Harmonic (the repo's `install_deps.sh` installs it); an NVIDIA GPU is
+recommended. Reading the Gazebo stream also needs Ubuntu's `python3-opencv` rather than the
+`[camera]` wheel, which has no GStreamer; the
+[getting-started guide](GETTING_STARTED.md#1-install-the-server) shows how to link it in.
 
 then, in another terminal:
 

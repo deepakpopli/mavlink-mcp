@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import threading
 import time
 from typing import Callable, Optional
@@ -217,7 +218,9 @@ def gstreamer_missing() -> Optional[str]:
     except ImportError:
         return ("OpenCV is not installed. Install it with GStreamer support - on Ubuntu "
                 "`apt install python3-opencv` (and pin numpy<2, which that build needs).")
-    if "GStreamer:                   NO" in cv2.getBuildInformation():
+    # A source build configured without GStreamer has no "GStreamer:" line at all, so ask
+    # for YES rather than look for NO.
+    if not re.search(r"^\s*GStreamer:\s*YES", cv2.getBuildInformation(), re.M):
         return ("this OpenCV was built without GStreamer, so it cannot read the Gazebo "
                 "H.264 stream. The opencv-python wheel is always built that way; use "
                 "Ubuntu's `apt install python3-opencv` (and pin numpy<2) instead. "

@@ -9,13 +9,24 @@ is optional.
 
 ## What you need
 
-- Python 3.10+ and git.
-- **ArduPilot SITL built**, the one heavy prerequisite. Follow ArduPilot's
-  [SITL on Linux](https://ardupilot.org/dev/docs/setting-up-sitl-on-linux.html) guide (clone
-  `ardupilot`, then `./waf configure --board sitl && ./waf copter`). You can install the server
-  without it, but you can only fly the in-memory fake backend (step 4) until SITL is there.
-- Optional, for the camera: Ubuntu 22.04, an NVIDIA GPU, Gazebo Harmonic and the world repo
-  (step 5).
+- Python 3.10+, git and venv. A fresh Ubuntu has Python but not the other two:
+  `sudo apt install git python3-venv`.
+- **ArduPilot SITL built**, the one heavy prerequisite (a ~2 GB clone and a few minutes of
+  building). ArduPilot's [Linux setup guide](https://ardupilot.org/dev/docs/building-setup-linux.html)
+  has the details; on Ubuntu it comes down to:
+
+  ```bash
+  git clone --recurse-submodules https://github.com/ArduPilot/ardupilot.git ~/ardupilot
+  cd ~/ardupilot
+  Tools/environment_install/install-prereqs-ubuntu.sh -y
+  . ~/.profile
+  ./waf configure --board sitl && ./waf copter
+  ```
+
+  You can install the server without it, but you can only fly the in-memory fake backend
+  (step 4) until SITL is there.
+- Optional, for the camera: Ubuntu 22.04, Gazebo Harmonic and the world repo (step 5). An
+  NVIDIA GPU is recommended; without one the sim renders in software and runs slow.
 
 ## 1. Install the server
 
@@ -31,15 +42,19 @@ This is the source install, which is what you want if you plan to change the cod
 `pip install mavlink-mcp` works too. The `-e` puts a `mavlink-mcp` command on the venv's
 PATH; that command is what the client configs below launch.
 
-Planning to use the Gazebo camera (step 5)? Build the venv this way instead, so it can see
-Ubuntu's OpenCV (the pip wheel can't read the Gazebo stream):
+Planning to use the Gazebo camera (step 5)? It needs Ubuntu's OpenCV, because the pip wheel
+can't read the Gazebo stream. Link it into the venv after the install above:
 
 ```bash
 sudo apt install python3-opencv
-python3 -m venv --system-site-packages .venv && source .venv/bin/activate
-pip install -U pip               # Ubuntu 22.04's pip 22.0 fails to build in this kind of venv
-pip install -e .                 # not ".[camera]": that installs the wheel over it
+pip install "numpy<2"            # the apt OpenCV is built against NumPy 1.x
+ln -s /usr/lib/python3/dist-packages/cv2*.so "$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/"
+python -c "from mavlink_mcp.camera import gstreamer_missing as g; print(g() or 'camera OK')"
 ```
+
+Don't use `".[camera]"` for Gazebo (that is the wheel), and don't swap in a
+`--system-site-packages` venv: it also sees `~/.local`, where ArduPilot's prereqs script
+installs the wheel.
 
 ## 2. Register it with your client
 
@@ -92,14 +107,15 @@ which is enough to confirm the client wiring end to end.
 
 ## 5. Optional: the camera / vision
 
-Needs Gazebo Harmonic ([install](https://gazebosim.org/docs/harmonic/install_ubuntu)), an NVIDIA
-GPU, and the venv from the note in step 1. The world repo's
-[README](https://github.com/deepak61296/ardupilot_gazebo_ai#requirements) lists the apt packages
-the plugin build needs. Stop the SITL from step 3 first; `sim_up.sh` runs its own.
+Needs Ubuntu 22.04 and the OpenCV link from the note in step 1; an NVIDIA GPU is recommended. `install_deps.sh`
+installs Gazebo Harmonic and everything the plugin build needs (details in the world repo's
+[README](https://github.com/deepak61296/ardupilot_gazebo_ai#requirements)). Stop the SITL from
+step 3 first; `sim_up.sh` runs its own.
 
 ```bash
 git clone https://github.com/deepak61296/ardupilot_gazebo_ai.git
 cd ardupilot_gazebo_ai
+bash scripts/install_deps.sh     # apt: Gazebo Harmonic, plugin build deps, python3-opencv
 bash scripts/setup_plugin.sh     # clones + builds ArduPilot's Gazebo plugin, patches the camera
 bash scripts/sim_up.sh --check   # reports what's still missing (Gazebo Harmonic, a GPU, ...)
 bash scripts/sim_up.sh           # brings up Gazebo + SITL together
@@ -116,8 +132,8 @@ Give the sim 30-60 s to settle, then ask it to point the camera down, fly north 
 It returns the frame as an image, and Claude Code and Codex are multimodal, so they can see it.
 
 Gotcha: the Gazebo stream is H.264 over UDP, which OpenCV can read only through GStreamer, and the
-`opencv-python` wheel is built without it. That is why step 1's camera venv uses Ubuntu's
-`python3-opencv` (keep `numpy<2` with it). `rtsp://` and `file:` sources work with the wheel.
+`opencv-python` wheel is built without it. That is why step 1 links in Ubuntu's
+`python3-opencv` (with `numpy<2`). `rtsp://` and `file:` sources work with the wheel.
 
 Gotcha: only one server can read the camera at a time. Every `mavlink-mcp --camera gazebo` listens
 on UDP 5600, so with the server open in two clients at once, one of them gets empty photos.
@@ -165,7 +181,5 @@ mission. Two traps cost us an evening each, so they're documented here:
 - Client can't find the server -> the venv/PATH note in step 2.
 - Vehicle looks dead / never arms -> a second MAVLink client is on the port (step 3), or EKF/GPS
   hasn't settled yet (give it 30-60 s after SITL boots).
-- Camera returns nothing -> the GStreamer OpenCV note in step 5 (check
-  `python -c "import cv2; print(cv2.__file__)"` inside the venv points at `/usr/lib/python3`);
-  a second server holding UDP 5600; or `sim_up.sh` not up and rendering (it needs a GPU for the
-  headless camera).
+- Camera returns nothing -> the OpenCV note in step 1 (its last command should print
+  `camera OK`); a second server holding UDP 5600; or `sim_up.sh` not up yet.
