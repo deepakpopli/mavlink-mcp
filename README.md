@@ -62,15 +62,15 @@ Either install puts the `mavlink-mcp` command on your PATH, which is what the MC
 configs below call:
 
 ```bash
-pip install mavlink-mcp           # add "mavlink-mcp[camera]" for the RTSP/Gazebo camera tool
+pip install mavlink-mcp           # add "mavlink-mcp[camera]" for an RTSP camera (Gazebo: see below)
 ```
 
 Or from source, to hack on it:
 
 ```bash
-git clone git@github.com:deepak61296/mavlink-mcp.git
+git clone https://github.com/deepak61296/mavlink-mcp.git
 cd mavlink-mcp
-pip install -e .                  # add ".[camera]" for the Gazebo/RTSP camera tool
+pip install -e .                  # add ".[camera]" for an RTSP camera (Gazebo: see below)
 ```
 
 If `mavlink-mcp` isn't on your client's PATH (e.g. it lives in a venv), give the configs the
@@ -141,9 +141,13 @@ For a drone that can actually see something, there is a Gazebo field (roads, car
 buildings, markers) in [ardupilot_gazebo_ai](https://github.com/deepak61296/ardupilot_gazebo_ai):
 
 ```bash
-git clone git@github.com:deepak61296/ardupilot_gazebo_ai.git
+git clone https://github.com/deepak61296/ardupilot_gazebo_ai.git
 cd ardupilot_gazebo_ai && bash scripts/setup_plugin.sh && bash scripts/sim_up.sh
 ```
+
+It needs Gazebo Harmonic and an NVIDIA GPU. Reading the Gazebo stream also needs Ubuntu's
+`python3-opencv` rather than the `[camera]` wheel, which has no GStreamer; the
+[getting-started guide](GETTING_STARTED.md#5-optional-the-camera--vision) has the venv recipe.
 
 then, in another terminal:
 
