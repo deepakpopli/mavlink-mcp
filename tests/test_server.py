@@ -339,6 +339,39 @@ def test_actuation_server_exposes_flight_tools():
         assert expected in names
 
 
+def test_no_launch_withholds_every_way_off_the_ground():
+    mcp = build_server(Settings(backend="fake", enable_actuation=True, no_launch=True))
+    tools = {t.name: t for t in _tools(mcp)}
+    for withheld in ("arm", "takeoff", "set_param"):
+        assert withheld not in tools
+    for flying in ("disarm", "land", "rtl", "goto", "move", "set_altitude", "orbit", "wait",
+                   "set_mode", "point_camera", "emergency_stop"):
+        assert flying in tools
+    # AUTO flies a loaded mission's takeoff once a person has armed, so it is not offered.
+    modes = tools["set_mode"].inputSchema["properties"]["mode"]["enum"]
+    assert "AUTO" not in modes and "GUIDED" in modes
+
+
+def test_no_launch_refuses_launching_in_the_flight_layer_too():
+    s = _session(enable_actuation=True, no_launch=True)
+    for name, params in (("arm", {}), ("takeoff", {"altitude_m": 10}),
+                         ("set_mode", {"mode": "AUTO"})):
+        out = s.run_flight_tool(name, params)
+        assert out.startswith("blocked:") and "--no-launch" in out
+    assert not s.backend.get_telemetry().armed
+    assert "--no-launch" in s.launch_block("set_param", {})
+    assert s.launch_block("set_mode", {"mode": "GUIDED"}) is None
+
+
+def test_no_launch_still_flies_once_a_person_has_taken_off():
+    s = _session(enable_actuation=True, no_launch=True)
+    assert s.ensure_connected() is None
+    s.tools["takeoff"]({"altitude_m": 10})       # the person, not the model
+    out = s.run_flight_tool("move", {"direction": "north", "distance_m": 20})
+    assert not out.startswith(("blocked:", "failed:")), out
+    assert "withheld" in s.vehicle_info()
+
+
 def _tools(mcp):
     import asyncio
     return asyncio.run(mcp.list_tools())

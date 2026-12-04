@@ -253,6 +253,10 @@ work fine with the wheel.
   `FS_*`, `ARMING_*`, battery failsafes, `FORMAT_VERSION`, `SYSID_*`), not just "off" values,
   because a fence is weakened as easily by raising `FENCE_RADIUS` as by zeroing `FENCE_ENABLE`.
   Opt out with `--allow-unsafe-params`.
+- `--no-launch` leaves the launching to a person: `arm`, `takeoff` and `set_param` are not
+  registered and `set_mode` no longer offers `AUTO`, which flies a loaded mission's takeoff once
+  armed. The model flies a vehicle someone else armed and took off, and can land or RTL it,
+  but never get it off the ground again.
 - Altitude is clamped to a limit and to the vehicle's fence; horizontal targets are pulled back
   inside the geofence. `get_status` reports whether the horizontal clamp is actually active
   (it needs a home fix and a readable fence radius) instead of failing silently.
@@ -274,6 +278,7 @@ None of this replaces a human with a kill switch on a real flight.
 | `--enable-actuation` | | off | register the flight tools |
 | `--allow-real-vehicle` | | off | allow actuation on a vehicle that has not proven it is a simulator |
 | `--allow-unsafe-params` | | off | let `set_param` disable fences/failsafes |
+| `--no-launch` | | off | withhold `arm`, `takeoff`, `set_param` and `AUTO`, so a person launches |
 | `--camera` | `MAVLINK_MCP_CAMERA` | none | `gazebo[:port]`, `rtsp://...`, `udp://...`, `file:<path>` |
 | `--backend` | `MAVLINK_MCP_BACKEND` | `auto` | `auto` (detect from heartbeat), `ardupilot`, `fake` |
 | `--config` | `MAVLINK_MCP_CONFIG` | none | TOML config file, see below |

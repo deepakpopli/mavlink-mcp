@@ -22,7 +22,7 @@ _ENV_PREFIX = "MAVLINK_MCP_"
 _BACKENDS = ("auto", "ardupilot", "fake")
 _SECTIONS = ("connection", "backend", "safety", "camera")
 # [safety] keys that are switches on Settings, not numeric fields of SafetyLimits
-_SAFETY_FLAGS = ("enable_actuation", "allow_real_vehicle", "allow_unsafe_params")
+_SAFETY_FLAGS = ("enable_actuation", "allow_real_vehicle", "allow_unsafe_params", "no_launch")
 
 
 @dataclass
@@ -32,6 +32,7 @@ class Settings:
     enable_actuation: bool = False
     allow_real_vehicle: bool = False
     allow_unsafe_params: bool = False   # let set_param disable fences/failsafes
+    no_launch: bool = False             # withhold arm, takeoff, AUTO and set_param: a person launches
     camera: Optional[str] = None        # gazebo[:port] | rtsp://... | udp://... | file:<path>
     connect_timeout_s: float = 25.0
     link_timeout_s: float = 5.0         # silence after which the link counts as lost
@@ -100,6 +101,7 @@ def load_settings(args) -> Settings:
         allow_real_vehicle=bool(args.allow_real_vehicle or safety_cfg.get("allow_real_vehicle", False)),
         allow_unsafe_params=bool(getattr(args, "allow_unsafe_params", False)
                                  or safety_cfg.get("allow_unsafe_params", False)),
+        no_launch=bool(getattr(args, "no_launch", False) or safety_cfg.get("no_launch", False)),
         camera=pick(args.camera, "CAMERA", camera_cfg.get("source"), None),
         connect_timeout_s=float(conn_cfg.get("timeout_s", 25.0)),
         link_timeout_s=float(conn_cfg.get("link_timeout_s", 5.0)),
