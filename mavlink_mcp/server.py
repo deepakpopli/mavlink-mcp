@@ -108,6 +108,12 @@ def _is_loopback_host(host: str) -> bool:
 # and GUIDED-waypoint orbits would "work" just well enough to be dangerous.
 _COPTER_TYPES = {2, 3, 4, 13, 14, 15}   # quad, coax, heli, hexa, octo, tricopter
 
+# What --no-launch withholds: every way the model could get a vehicle off the ground on its
+# own. takeoff arms first, AUTO flies a loaded mission's takeoff once armed, and a parameter
+# write can remap an RC switch or the mission's arming options, so all go, not just arm.
+_LAUNCH_TOOLS = frozenset({"arm", "takeoff", "set_param"})
+_LAUNCH_MODES = frozenset({"AUTO"})
+
 
 class VehicleSession:
     """Owns the backend, the lazy connection, and the actuation guards."""
@@ -184,6 +190,18 @@ class VehicleSession:
                     "copter flight tools would misbehave on it. Telemetry tools still work.")
         return None
 
+    def launch_block(self, name: str, params: dict) -> Optional[str]:
+        """Reason a --no-launch server refuses this flight tool, or None.
+
+        build_server already leaves these tools out; this refuses them again where every
+        flight tool passes, so no other route into the flight layer can launch."""
+        if not self.settings.no_launch:
+            return None
+        if name in _LAUNCH_TOOLS or (name == "set_mode" and params.get("mode") in _LAUNCH_MODES):
+            return ("this server was started with --no-launch: a person arms the vehicle and "
+                    "takes off, and the model flies it once it is airborne.")
+        return None
+
     def state_line(self) -> str:
         t = self.backend.get_telemetry()
         alt = f"{t.alt_rel_m:.1f}" if t.alt_rel_m is not None else "?"
@@ -245,6 +263,8 @@ class VehicleSession:
         lines.append(f"connection: {self.settings.conn}")
         lines.append("actuation: " + ("enabled" if self.settings.enable_actuation
                                       else "disabled (read-only tools only)"))
+        if self.settings.enable_actuation and self.settings.no_launch:
+            lines.append("launch: withheld (--no-launch): a person arms and takes off")
         configured = getattr(b, "configured_params", None)
         if configured:
             lines.append("written to the FC at connect: " + ", ".join(configured))
@@ -284,7 +304,7 @@ class VehicleSession:
         err = self.ensure_connected()
         if err:
             return f"error: {err}"
-        block = self.actuation_block()
+        block = self.actuation_block() or self.launch_block(name, params)
         if block:
             return f"blocked: {block}"
         bad = reject(params)
@@ -339,7 +359,9 @@ def build_server(settings: Settings, backend: Optional[RobotBackend] = None) -> 
                                    description="degrees; -90 straight down, 0 forward")]
     Longitude = Annotated[float, Field(ge=-180, le=180)]
     Direction = Literal[tuple(geo.direction_names())]           # type: ignore[valid-type]
-    Mode = Literal[tuple(backend.capabilities().modes)]         # type: ignore[valid-type]
+    modes = [m for m in backend.capabilities().modes
+             if not (settings.no_launch and m in _LAUNCH_MODES)]
+    Mode = Literal[tuple(modes)]                                # type: ignore[valid-type]
 
     # ------------------------------------------------------------------ read-only tools
     @mcp.tool(annotations=_READ_ONLY)
@@ -363,6 +385,9 @@ def build_server(settings: Settings, backend: Optional[RobotBackend] = None) -> 
         if not settings.enable_actuation:
             lines.append("actuation: DISABLED (server started without --enable-actuation; "
                          "only read-only tools are available)")
+        elif settings.no_launch:
+            lines.append("launch: WITHHELD (--no-launch; a person arms and takes off, and "
+                         "you fly once it is airborne)")
         return "\n".join(lines)
 
     @mcp.tool(annotations=_READ_ONLY)
@@ -444,40 +469,48 @@ def build_server(settings: Settings, backend: Optional[RobotBackend] = None) -> 
     if not settings.enable_actuation:
         return mcp
 
+    def flight_tool(annotations: ToolAnnotations):
+        """Register a flight tool, unless --no-launch withholds it."""
+        def register(fn):
+            if settings.no_launch and fn.__name__ in _LAUNCH_TOOLS:
+                return fn
+            return mcp.tool(annotations=annotations)(fn)
+        return register
+
     # ------------------------------------------------------------------ flight tools
-    @mcp.tool(annotations=_FLIGHT)
+    @flight_tool(_FLIGHT)
     @guarded
     async def arm() -> str:
         """Arm the motors (waits until the vehicle is actually armable, reports the real
         prearm blocker if it cannot)."""
         return await off_loop(session.run_flight_tool, "arm", {})
 
-    @mcp.tool(annotations=_FLIGHT)
+    @flight_tool(_FLIGHT)
     @guarded
     async def disarm() -> str:
         """Disarm the motors. Refused while airborne - land or rtl first."""
         return await off_loop(session.run_flight_tool, "disarm", {})
 
-    @mcp.tool(annotations=_FLIGHT)
+    @flight_tool(_FLIGHT)
     @guarded
     async def takeoff(altitude_m: Altitude = 10.0) -> str:
         """Arm if needed and take off, blocking until the target altitude is reached.
         The altitude is clamped to the safety limit and the vehicle's altitude fence."""
         return await off_loop(session.run_flight_tool, "takeoff", {"altitude_m": altitude_m})
 
-    @mcp.tool(annotations=_FLIGHT)
+    @flight_tool(_FLIGHT)
     @guarded
     async def land() -> str:
         """Land at the current position; blocks until touched down and disarmed."""
         return await off_loop(session.run_flight_tool, "land", {})
 
-    @mcp.tool(annotations=_FLIGHT)
+    @flight_tool(_FLIGHT)
     @guarded
     async def rtl() -> str:
         """Return to launch and land. Blocks until the vehicle is down and disarmed."""
         return await off_loop(session.run_flight_tool, "rtl", {})
 
-    @mcp.tool(annotations=_FLIGHT)
+    @flight_tool(_FLIGHT)
     @guarded
     async def goto(latitude: Latitude, longitude: Longitude,
                    altitude_m: Optional[Altitude] = None) -> str:
@@ -488,7 +521,7 @@ def build_server(settings: Settings, backend: Optional[RobotBackend] = None) -> 
                               {"latitude": latitude, "longitude": longitude,
                                "altitude_m": altitude_m})
 
-    @mcp.tool(annotations=_FLIGHT)
+    @flight_tool(_FLIGHT)
     @guarded
     async def move(direction: Direction, distance_m: Distance) -> str:
         """Move a distance in metres. Direction is one of: north, south, east, west,
@@ -497,7 +530,7 @@ def build_server(settings: Settings, backend: Optional[RobotBackend] = None) -> 
         return await off_loop(session.run_flight_tool, "move",
                               {"direction": direction, "distance_m": distance_m})
 
-    @mcp.tool(annotations=_FLIGHT)
+    @flight_tool(_FLIGHT)
     @guarded
     async def set_altitude(altitude_m: Altitude) -> str:
         """Climb or descend to an altitude, holding position. This is how you change height
@@ -506,7 +539,7 @@ def build_server(settings: Settings, backend: Optional[RobotBackend] = None) -> 
         return await off_loop(session.run_flight_tool, "set_altitude",
                               {"altitude_m": altitude_m})
 
-    @mcp.tool(annotations=_FLIGHT)
+    @flight_tool(_FLIGHT)
     @guarded
     async def orbit(radius_m: Radius, clockwise: bool = True) -> str:
         """Fly one full circle around the current position, holding altitude, with the nose
@@ -518,14 +551,14 @@ def build_server(settings: Settings, backend: Optional[RobotBackend] = None) -> 
         return await off_loop(session.run_flight_tool, "orbit",
                               {"radius_m": radius_m, "clockwise": clockwise})
 
-    @mcp.tool(annotations=_HOLD)
+    @flight_tool(_HOLD)
     @guarded
     async def wait(seconds: Seconds) -> str:
         """Hover in place for a number of seconds, then report the vehicle's state. Use it
         to let the aircraft settle before taking a photo, or to observe from one spot."""
         return await off_loop(session.run_flight_tool, "wait", {"seconds": seconds})
 
-    @mcp.tool(annotations=_FLIGHT)
+    @flight_tool(_FLIGHT)
     @guarded
     async def set_mode(mode: Mode) -> str:
         """Switch flight mode. Only modes that hold themselves without a pilot on the RC
@@ -533,7 +566,7 @@ def build_server(settings: Settings, backend: Optional[RobotBackend] = None) -> 
         To stop and hold position, hover with wait rather than switching mode."""
         return await off_loop(session.run_flight_tool, "set_mode", {"mode": mode})
 
-    @mcp.tool(annotations=_FLIGHT)
+    @flight_tool(_FLIGHT)
     @guarded
     async def set_param(name: str, value: float) -> str:
         """Set one autopilot parameter by exact name. The value is written as-is - check
@@ -546,7 +579,8 @@ def build_server(settings: Settings, backend: Optional[RobotBackend] = None) -> 
         err = await off_loop(session.ensure_connected)
         if err:
             return f"error: {err}"
-        block = session.actuation_block() or param_block(name, value, settings.allow_unsafe_params)
+        block = (session.actuation_block() or session.launch_block("set_param", {})
+                 or param_block(name, value, settings.allow_unsafe_params))
         if block:
             return f"blocked: {block}"
         setter = getattr(session.backend, "set_param", None)
@@ -555,7 +589,7 @@ def build_server(settings: Settings, backend: Optional[RobotBackend] = None) -> 
         res = await off_loop(setter, name, value)
         return res.message if res.ok else f"failed: {res.message}"
 
-    @mcp.tool(annotations=_FLIGHT)
+    @flight_tool(_FLIGHT)
     @guarded
     async def point_camera(pitch_deg: Pitch = -90.0) -> str:
         """Point the camera gimbal (-90 = straight down, 0 = forward)."""
@@ -568,7 +602,7 @@ def build_server(settings: Settings, backend: Optional[RobotBackend] = None) -> 
         res = await off_loop(session.aim, pitch_deg)
         return res.message if res.ok else f"failed: {res.message}"
 
-    @mcp.tool(annotations=_FLIGHT)
+    @flight_tool(_FLIGHT)
     @guarded
     async def emergency_stop() -> str:
         """Immediately abort and return to launch. Use when something is wrong. Cancels a
@@ -595,6 +629,9 @@ def main() -> None:
                         help="allow actuation on connections that are not a local simulator")
     parser.add_argument("--allow-unsafe-params", action="store_true",
                         help="allow set_param to switch off fences and failsafes")
+    parser.add_argument("--no-launch", action="store_true",
+                        help="withhold arm, takeoff, set_param and AUTO, so a person arms and "
+                             "takes off and the model flies only once it is airborne")
     parser.add_argument("--camera", default=None,
                         help="camera source: gazebo[:port], rtsp://..., udp://..., file:<path>")
     parser.add_argument("--transport", choices=["stdio", "http"], default="stdio")

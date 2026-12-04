@@ -40,6 +40,15 @@ def test_config_file_overrides_defaults(tmp_path):
     assert s.limits.max_move_m == 500.0   # untouched keys keep their defaults
 
 
+def test_no_launch_from_cli_or_config_file(tmp_path):
+    assert not load_settings(_args()).no_launch
+    assert load_settings(_args(no_launch=True)).no_launch
+    cfg = tmp_path / "drone.toml"
+    cfg.write_text("[safety]\nenable_actuation = true\nno_launch = true\n")
+    s = load_settings(_args(config=str(cfg)))
+    assert s.enable_actuation and s.no_launch
+
+
 def test_cli_beats_config_file(tmp_path):
     cfg = tmp_path / "drone.toml"
     cfg.write_text("[connection]\nuri = 'udp:127.0.0.1:14550'\n[backend]\ntype = 'fake'\n")
