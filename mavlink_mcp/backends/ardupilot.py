@@ -216,6 +216,10 @@ class MavlinkBackend(RobotBackend):
             return  # connect() observes the timeout via self._connected
         self._autopilot = heartbeat.autopilot
         self._vehicle_type = heartbeat.type
+        # The heartbeat that opened the link is telemetry too: dropped, the vehicle reads as
+        # disarmed in no mode until the next one, a second later, and a move sent at once is
+        # refused as "not armed" by a vehicle that is flying.
+        self._update_telemetry(heartbeat)
         self._connected.set()
         failures = 0
         while not self._stop.is_set():

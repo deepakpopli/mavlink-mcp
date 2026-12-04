@@ -7,13 +7,22 @@ from __future__ import annotations
 
 import threading
 import time
-import types
 
 import pytest
+from pymavlink.dialects.v20 import ardupilotmega as mavlink
 
 from mavlink_mcp.backends.ardupilot import LINK_TIMEOUT_S, MavlinkBackend
 from mavlink_mcp.flight import format_telemetry
 from mavlink_mcp.interfaces import Telemetry
+
+
+def _heartbeat(armed: bool = False):
+    """An ArduCopter heartbeat in GUIDED, as the vehicle sends it."""
+    flags = mavlink.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED
+    if armed:
+        flags |= mavlink.MAV_MODE_FLAG_SAFETY_ARMED
+    return mavlink.MAVLink_heartbeat_message(type=2, autopilot=3, base_mode=flags, custom_mode=4,
+                                             system_status=4, mavlink_version=3)
 
 
 def _backend(age_s: float, timeout_s: float = LINK_TIMEOUT_S) -> MavlinkBackend:
@@ -90,8 +99,7 @@ def test_reader_marks_link_down_when_every_read_raises(monkeypatch):
     fix missed by skipping the staleness check on the exception path.
     """
     b = MavlinkBackend(link_timeout_s=0.3)
-    monkeypatch.setattr(b, "_wait_first_heartbeat",
-                        lambda: types.SimpleNamespace(autopilot=3, type=2))
+    monkeypatch.setattr(b, "_wait_first_heartbeat", _heartbeat)
     monkeypatch.setattr(b, "_maybe_heartbeat", lambda: None)
 
     class DeadConn:
@@ -109,6 +117,30 @@ def test_reader_marks_link_down_when_every_read_raises(monkeypatch):
             time.sleep(0.05)
         assert b.link_error() is not None, "reader never flagged a link that raises on every read"
         assert reader.is_alive(), "reader thread died instead of riding out the failure"
+    finally:
+        b._stop.set()
+        reader.join(timeout=3)
+
+
+def test_the_first_heartbeat_counts_as_telemetry(monkeypatch):
+    """The heartbeat that opens the link says the vehicle is armed and in which mode; a
+    vehicle that is already flying must not read as disarmed until the next one."""
+    b = MavlinkBackend()
+    monkeypatch.setattr(b, "_wait_first_heartbeat", lambda: _heartbeat(armed=True))
+    monkeypatch.setattr(b, "_maybe_heartbeat", lambda: None)
+
+    class QuietConn:
+        def recv_match(self, **kw):
+            time.sleep(0.05)
+            return None
+
+    b._conn = QuietConn()
+    reader = threading.Thread(target=b._run, daemon=True)
+    reader.start()
+    try:
+        assert b._connected.wait(3)
+        tel = b.get_telemetry()
+        assert tel.armed and tel.mode == "GUIDED"
     finally:
         b._stop.set()
         reader.join(timeout=3)
