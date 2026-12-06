@@ -204,8 +204,8 @@ Then `mavlink-mcp --conn udp:127.0.0.1:14560` while your GCS takes `14550`.
 
 ## Tools
 
-Read-only (always on): `get_status`, `describe_vehicle`, `check_armable`, `get_param`,
-`capture_camera`.
+Read-only (always on): `get_status`, `describe_vehicle`, `check_armable`, `get_param`, and
+`capture_camera` when `--camera` is given.
 
 The server also finds out what it's talking to on its own: `describe_vehicle` reports the
 autopilot and firmware version (from `AUTOPILOT_VERSION`), the vehicle type from the

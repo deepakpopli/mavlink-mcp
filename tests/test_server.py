@@ -327,8 +327,14 @@ def test_readonly_server_hides_flight_tools():
     mcp = build_server(Settings(backend="fake"))
     names = {t.name for t in _tools(mcp)}
     assert "get_status" in names
-    assert "capture_camera" in names
     assert "takeoff" not in names and "arm" not in names
+
+
+def test_camera_tool_only_with_a_camera():
+    without = {t.name for t in _tools(build_server(Settings(backend="fake")))}
+    assert "capture_camera" not in without
+    with_one = {t.name for t in _tools(build_server(Settings(backend="fake", camera="gazebo")))}
+    assert "capture_camera" in with_one
 
 
 def test_actuation_server_exposes_flight_tools():

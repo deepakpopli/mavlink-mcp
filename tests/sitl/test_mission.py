@@ -113,8 +113,8 @@ def test_rtl_blocks_until_down_and_disarmed(drone):
     assert "armed=False" in drone.call("get_status")
 
 
-def test_camera_tool_answers_without_a_camera_configured(drone):
-    assert "no camera configured" in drone.call("capture_camera")
+def test_camera_tool_absent_without_a_camera_configured(drone):
+    assert "capture_camera" not in drone.tool_names()
 
 
 def test_set_altitude_changes_height_and_holds_position(drone):
