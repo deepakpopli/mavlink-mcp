@@ -409,21 +409,21 @@ def build_server(settings: Settings, backend: Optional[RobotBackend] = None) -> 
                 "parameter, or the request was lost. Names move between versions "
                 "(WPNAV_SPEED is WP_SPD on current master).")
 
-    @mcp.tool(annotations=_READ_ONLY)
-    @guarded
+    # Only with a camera configured: a tool that can only answer "no camera configured" sends
+    # a model that sees the drone some other way, such as through its client's own camera
+    # tool, to a dead end, and tells it to restart a server it cannot restart.
     def capture_camera():
         """Capture the current camera frame so you can see what the drone sees.
-        Returns the frame as an image. Needs the server started with --camera
-        (gazebo, an rtsp:// URL, or file:<path>)."""
+        Returns the frame as an image."""
         if session.camera_problem:
             return f"camera unavailable: {session.camera_problem}"
-        if session.frames is None:
-            return ("no camera configured. Start the server with --camera gazebo (SITL), "
-                    "--camera rtsp://... (real vehicle) or --camera file:<path>.")
         frame = session.frames.latest()
         if frame is None:
             return "no frame available yet - is the video stream up?"
         return Image(data=frame, format="jpeg")
+
+    if settings.camera:
+        mcp.tool(annotations=_READ_ONLY)(guarded(capture_camera))
 
     # ------------------------------------------------------------------ resources
     @mcp.resource("mavlink://vehicle")

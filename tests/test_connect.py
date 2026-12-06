@@ -91,11 +91,14 @@ def test_guard_passes_sync_tools_through():
     assert fine() == "ok"
 
 
-def test_camera_tool_still_works_through_the_guard():
+def test_camera_tool_still_works_through_the_guard(monkeypatch):
     """capture_camera is the one sync tool; an async-only guard silently broke it."""
-    mcp = build_server(Settings(backend="fake"))
+    from mavlink_mcp import camera as cam
+
+    monkeypatch.setattr(cam, "gstreamer_missing", lambda: "this OpenCV has no GStreamer")
+    mcp = build_server(Settings(backend="fake", camera="gazebo"))
     out = str(asyncio.run(mcp.call_tool("capture_camera", {})))
-    assert "no camera configured" in out
+    assert "camera unavailable" in out
     assert "await" not in out
 
 
